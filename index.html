@@ -518,7 +518,17 @@ function prepareRig(o, model){
     const restWorldQ = bone.getWorldQuaternion(new THREE.Quaternion());
     const restLocalQ = holderQ.clone().multiply(restWorldQ).normalize();
 
-    return {...spec, bone, restDir, restLocalQ};
+    // 기본 자세의 보조 회전축을 저장해 180도 반전 상황에서도 회전축을 고정합니다.
+    const restUp = new THREE.Vector3(0, 1, 0).applyQuaternion(restLocalQ);
+    restUp.addScaledVector(restDir, -restUp.dot(restDir));
+
+    if (restUp.lengthSq() < 1e-6) {
+      restUp.set(1, 0, 0);
+      restUp.addScaledVector(restDir, -restUp.dot(restDir));
+    }
+    restUp.normalize();
+
+    return {...spec, bone, restDir, restLocalQ, restUp};
   }).filter(Boolean);
   if(!o.bones.length) throw new Error('NO_RIG');
 
@@ -611,12 +621,24 @@ function applyModelPose(o){
     if(unseen || targetDir.lengthSq()<1e-8) targetDir = item.restDir.clone().applyQuaternion(holderQ);   // 기본 자세 유지
     targetDir.normalize().applyQuaternion(invHolderQ).normalize();
 
-    const delta = new THREE.Quaternion().setFromUnitVectors(item.restDir,targetDir);
+    // 거의 정반대 방향일 때 setFromUnitVectors가 임의 축을 선택하지 않도록 보완합니다.
+    const dot = THREE.MathUtils.clamp(item.restDir.dot(targetDir), -1, 1);
+    let delta;
+
+    if (dot < -0.9995) {
+      delta = new THREE.Quaternion().setFromAxisAngle(item.restUp, Math.PI);
+    } else {
+      delta = new THREE.Quaternion().setFromUnitVectors(item.restDir, targetDir);
+    }
+
     const desiredWorldQ = holderQ.clone().multiply(delta).multiply(item.restLocalQ).normalize();
 
-    item.bone.parent.updateWorldMatrix(true,false);
+    item.bone.parent.updateWorldMatrix(true, false);
     const parentWorldQ = item.bone.parent.getWorldQuaternion(new THREE.Quaternion());
-    item.bone.quaternion.copy(parentWorldQ.invert().multiply(desiredWorldQ)).normalize();
+    const targetLocalQ = parentWorldQ.clone().invert().multiply(desiredWorldQ).normalize();
+
+    // 관절 회전이 한 프레임에 급격히 튀지 않도록 부드럽게 보간합니다.
+    item.bone.quaternion.slerp(targetLocalQ, 0.25);
     item.bone.updateMatrix();
     item.bone.updateWorldMatrix(true,false);
   }
@@ -695,16 +717,37 @@ function update(lm){
   first = false; poseSeen = true;
 
   const sw = P[12].distanceTo(P[11]);
-  if(sw < .15) return;
-
   const sm = V(11,12), hm = V(23,24);
-  const x = P[12].clone().sub(P[11]).normalize();
-  const y = sm.clone().sub(hm).normalize();
-  const z = new THREE.Vector3().crossVectors(x,y).normalize();
-  x.crossVectors(y,z);
-  torso.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
-  torso.position.copy(sm).add(hm).multiplyScalar(.5);
-  torso.scale.setScalar(sw);
+
+  // 어깨와 골반 방향이 불안정할 때는 마지막 정상 회전을 유지합니다.
+  let x = P[12].clone().sub(P[11]);
+  let y = sm.clone().sub(hm);
+
+  if (x.lengthSq() > 1e-6 && y.lengthSq() > 1e-6) {
+    x.normalize();
+    y.normalize();
+
+    const z = new THREE.Vector3().crossVectors(x, y);
+
+    // 두 축이 거의 평행하면 새로운 회전을 계산하지 않습니다.
+    if (z.lengthSq() > 1e-4) {
+      z.normalize();
+      x.crossVectors(y, z).normalize();
+
+      const targetTorsoQ = new THREE.Quaternion()
+        .setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+
+      // 급격한 몸통 회전을 완화합니다.
+      torso.quaternion.slerp(targetTorsoQ, 0.25);
+    }
+  }
+
+  // 아래 아바타 계산에서도 사용할 축을 실제 적용된 몸통 회전에서 가져옵니다.
+  x.set(1, 0, 0).applyQuaternion(torso.quaternion);
+  y.set(0, 1, 0).applyQuaternion(torso.quaternion);
+
+  torso.position.copy(sm).add(hm).multiplyScalar(0.5);
+  if (sw > 0.001) torso.scale.setScalar(sw);
 
   // 기본 아바타: 모든 GLB 의상과 같은 전체 키로 고정하고, 웹캠에서는 관절 '방향'만 가져옵니다.
   // (사람이 카메라에서 멀어지거나 옆으로 돌아도 크기가 변하지 않습니다. 의상 선택 중에는 숨깁니다.)
