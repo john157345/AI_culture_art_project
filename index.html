@@ -67,6 +67,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const MUSIC_FILE   = 'music.mp3';     // 배경음악 파일 이름
 const MUSIC_VOLUME = 0.6;             // 음량 (0 ~ 1)
 const RUNWAY_SIZE_RATIO = 1.2;        // 주변 관객의 평균 몸 높이 대비 의상 모델의 기본 비율
+const MODEL_BODY_FRACTION = .8;       // 전체 키 대비 머리~발목 평균 비율 (8개 의상 평균 ≈ .80). 전체 키를 같게 맞추되 평균 크기는 이전과 같게 유지합니다
+const RUNWAY_TOTAL_RATIO = RUNWAY_SIZE_RATIO/MODEL_BODY_FRACTION;   // 의상 '전체 키' ÷ 관객 몸 높이
 // 의상(GLB) 목록. 한 줄이 의상 하나이고, 줄 끝에 쉼표를 붙입니다.
 // 의상 버튼이 필요 없으면 아래 줄을 지우면 됩니다.
 const MODEL_FILES = [
@@ -119,6 +121,7 @@ camera.position.set(0,0,8);
 const controls = new OrbitControls(camera,renderer.domElement);
 controls.enableDamping = true;
 controls.enablePan = false;
+controls.rotateSpeed = -1;      // 드래그/스와이프 방향 반전 (원래대로 되돌리려면 1)
 controls.minDistance = 3;
 controls.maxDistance = 45;
 controls.target.set(0,0,0);
@@ -315,6 +318,7 @@ const CROWD_THIGH_ANGLE = -1.5, CROWD_SHIN_ANGLE = .1;
 const crowdBodyHeight = (CROWD_HEAD_ABOVE_HIP + THIGH*Math.cos(CROWD_THIGH_ANGLE)
   + SHINL*Math.cos(CROWD_SHIN_ANGLE)) * people.reduce((sum,p)=>sum+p.h,0)/N;
 const runwayBodyHeight = crowdBodyHeight * RUNWAY_SIZE_RATIO;
+const AV_TOTAL_HEIGHT = runwayBodyHeight/MODEL_BODY_FRACTION;   // 의상 모델과 기본 아바타의 전체 키
 
 function updateCrowd(t){
   const on = avatar.visible || holder.visible;
@@ -397,8 +401,9 @@ const head = add(avatar,new THREE.SphereGeometry(1,24,18),base,[0,0,0]);
 
 const torso = new THREE.Group(); avatar.add(torso);
 let outfitIdx = 0, armW = 1, poseSeen = false;
-add(torso,new THREE.CylinderGeometry(.42,.5,1.5,24),base,[0,0,0]);
-add(torso,new THREE.CylinderGeometry(.5,.62,.5,24),base,[0,-.85,0]);
+const torsoVis = new THREE.Group(); avatar.add(torsoVis);   // 아바타 몸통 모양 (추적용 torso와 분리)
+add(torsoVis,new THREE.CylinderGeometry(.42,.5,1.5,24),base,[0,0,0]);
+add(torsoVis,new THREE.CylinderGeometry(.5,.62,.5,24),base,[0,-.85,0]);
 
 const OUTFITS = [];
 
@@ -415,10 +420,10 @@ const BONE_MAP = [
   {name:'leftforearm',  child:'lefthand',     from:14, to:16},
   {name:'rightarm',     child:'rightforearm', from:11, to:13},
   {name:'rightforearm', child:'righthand',    from:13, to:15},
-  {name:'leftupleg',    child:'leftleg',      from:23, to:25},
-  {name:'leftleg',      child:'leftfoot',     from:25, to:27},
-  {name:'rightupleg',   child:'rightleg',     from:24, to:26},
-  {name:'rightleg',     child:'rightfoot',    from:26, to:28}
+  {name:'leftupleg',    child:'leftleg',      from:24, to:26},
+  {name:'leftleg',      child:'leftfoot',     from:26, to:28},
+  {name:'rightupleg',   child:'rightleg',     from:23, to:25},
+  {name:'rightleg',     child:'rightfoot',    from:25, to:27}
 ];
 
 // GLTFLoader는 이름의 ':' 등을 지워서 'mixamorig:Hips'를 'mixamorigHips'로 바꿉니다.
@@ -430,9 +435,13 @@ function findBone(model,key){
   return found;
 }
 
-// 카메라 추적용 holder에 붙이기 전에 원본 기본 자세를 측정합니다.
+// 카메라 추적용 holder에 붙이기 전에 원본 기본 자세에서 '전체 키'(머리카락·신발 굽 포함)를 측정합니다.
+// 모든 의상의 전체 키가 같아지도록, 측정한 전체 키 × MODEL_BODY_FRACTION 을 기준 높이로 사용합니다.
 function measureRestBodyHeight(model){
   model.updateMatrixWorld(true);
+  const total = new THREE.Box3().setFromObject(model,true).getSize(new THREE.Vector3()).y;
+  if(Number.isFinite(total) && total>1e-8) return total*MODEL_BODY_FRACTION;
+  // 메쉬를 못 재면 뼈대(머리~발목) 길이로 대신합니다.
   const headBone = findBone(model,'head');
   const leftFoot = findBone(model,'leftfoot'), rightFoot = findBone(model,'rightfoot');
   if(headBone && leftFoot && rightFoot){
@@ -441,8 +450,6 @@ function measureRestBodyHeight(model){
     const height = headBone.getWorldPosition(new THREE.Vector3()).y - ankleY;
     if(Number.isFinite(height) && height>1e-8) return height;
   }
-  const height = new THREE.Box3().setFromObject(model,true).getSize(new THREE.Vector3()).y;
-  if(Number.isFinite(height) && height>1e-8) return height;
   throw new Error('INVALID_MODEL_HEIGHT');
 }
 
@@ -571,7 +578,7 @@ function plantOnRunway(root, body, precise){
 function applyModelPose(o){
   if(!o || !o.obj || !o.bones) return;
 
-  // 모든 의상의 기본 몸 높이는 동일합니다.
+  // 모든 의상의 '전체 키'가 동일해지도록 크기를 맞춥니다.
   const scale = (runwayBodyHeight/o.restBodyHeight)*modelFit;
   holder.scale.setScalar(scale);
   holder.quaternion.copy(torso.quaternion);
@@ -683,22 +690,34 @@ function update(lm){
   torso.position.copy(sm).add(hm).multiplyScalar(.5);
   torso.scale.setScalar(sw);
 
-  // 기본 아바타도 계속 업데이트하되, GLB 의상을 선택한 동안에는 숨깁니다.
-  const k = sw;
-  const headPos = V(7,8).add(new THREE.Vector3(0,.04*k,0));
-  head.position.copy(headPos); head.scale.setScalar(.27*k);
-  setLimb(neck,sm,headPos,.09*k);
-
-  setLimb(armL1,P[11],P[13],.075*k*armW); setLimb(armL2,P[13],P[15],.065*k*armW);
-  setLimb(armR1,P[12],P[14],.075*k*armW); setLimb(armR2,P[14],P[16],.065*k*armW);
-  setLimb(legL1,P[23],P[25],.15*k);  setLimb(legL2,P[25],P[27],.12*k);
-  setLimb(legR1,P[24],P[26],.15*k);  setLimb(legR2,P[26],P[28],.12*k);
-
-  const bl = P[25].clone().lerp(P[27],.3), br = P[26].clone().lerp(P[28],.3);
-  setLimb(bootL,bl,P[27],.19*k); setLimb(bootR,br,P[28],.19*k);
-  const drop = new THREE.Vector3(0,-.16*k,0);
-  setLimb(platL,P[27],P[27].clone().add(drop),.24*k);
-  setLimb(platR,P[28],P[28].clone().add(drop),.24*k);
+  // 기본 아바타: 모든 GLB 의상과 같은 전체 키로 고정하고, 웹캠에서는 관절 '방향'만 가져옵니다.
+  // (사람이 카메라에서 멀어지거나 옆으로 돌아도 크기가 변하지 않습니다. 의상 선택 중에는 숨깁니다.)
+  const T = AV_TOTAL_HEIGHT*modelFit, kk = T*.23;                   // T: 전체 키, kk: 어깨 너비
+  const down = new THREE.Vector3(0,-1,0);
+  const dirOf = (a,b)=>{
+    const d = P[b].clone().sub(P[a]);
+    return (VIS[a]<.3 || VIS[b]<.3 || d.lengthSq()<1e-8) ? down.clone() : d.normalize();   // 안 보이면 아래로 늘어뜨림
+  };
+  const shC = y.clone().multiplyScalar(T*.30);                      // 어깨 중심 (골반 중심이 원점)
+  const lSh = shC.clone().addScaledVector(x,-kk/2), rSh = shC.clone().addScaledVector(x,kk/2);
+  const lHip = x.clone().multiplyScalar(-kk*.35),   rHip = x.clone().multiplyScalar(kk*.35);
+  const lEl = lSh.clone().addScaledVector(dirOf(11,13),T*.17), lWr = lEl.clone().addScaledVector(dirOf(13,15),T*.15);
+  const rEl = rSh.clone().addScaledVector(dirOf(12,14),T*.17), rWr = rEl.clone().addScaledVector(dirOf(14,16),T*.15);
+  const lKn = lHip.clone().addScaledVector(dirOf(23,25),T*.245), lAn = lKn.clone().addScaledVector(dirOf(25,27),T*.245);
+  const rKn = rHip.clone().addScaledVector(dirOf(24,26),T*.245), rAn = rKn.clone().addScaledVector(dirOf(26,28),T*.245);
+  const neckDir = V(7,8).sub(sm); if(neckDir.lengthSq()<1e-8) neckDir.copy(y); neckDir.normalize();
+  const headPos = shC.clone().addScaledVector(neckDir,T*.11);
+  head.position.copy(headPos); head.scale.setScalar(T*.06);
+  setLimb(neck,shC,headPos,.09*kk);
+  setLimb(armL1,lSh,lEl,.075*kk*armW); setLimb(armL2,lEl,lWr,.065*kk*armW);
+  setLimb(armR1,rSh,rEl,.075*kk*armW); setLimb(armR2,rEl,rWr,.065*kk*armW);
+  setLimb(legL1,lHip,lKn,.15*kk);  setLimb(legL2,lKn,lAn,.12*kk);
+  setLimb(legR1,rHip,rKn,.15*kk);  setLimb(legR2,rKn,rAn,.12*kk);
+  setLimb(bootL,lKn.clone().lerp(lAn,.3),lAn,.19*kk); setLimb(bootR,rKn.clone().lerp(rAn,.3),rAn,.19*kk);
+  const drop = new THREE.Vector3(0,-.16*kk,0);
+  setLimb(platL,lAn,lAn.clone().add(drop),.24*kk); setLimb(platR,rAn,rAn.clone().add(drop),.24*kk);
+  torsoVis.position.copy(shC).multiplyScalar(.5); torsoVis.quaternion.copy(torso.quaternion);
+  torsoVis.scale.set(kk,T*.30/1.5,kk);
 
   const selected = OUTFITS[outfitIdx];
   const usingGlb = !!(selected && selected.model && activeModel===selected && activeModel.obj);
@@ -710,7 +729,7 @@ function update(lm){
     return activeModel;
   }else{
     holder.visible = false;
-    avatar.position.set(RUNWAY_ANCHOR_X-hm.x,RUNWAY_FOOT_Y-hm.y,RUNWAY_ANCHOR_Z-hm.z);
+    avatar.position.set(RUNWAY_ANCHOR_X,0,RUNWAY_ANCHOR_Z);   // 골반 중심을 런웨이 중앙에 두고 발을 바닥에 붙임
     plantOnRunway(avatar,avatar,false);
   }
 }
@@ -789,7 +808,7 @@ function sampleSizeAfterRender(model, landmarks){
   if(![0,11,12,23,24,27,28].every(i=>(landmarks[i]?.visibility ?? 0)>=.4)) return;
   // 현재 포즈로 무릎을 굽혀도 영향을 받지 않도록 기본 자세 높이에 실제 변환 배율을 적용합니다.
   const worldYScale = model.obj.getWorldScale(new THREE.Vector3()).y;
-  const ratio = model.restBodyHeight * (worldYScale/model.restRootYScale) / crowdBodyHeight;
+  const ratio = (model.restBodyHeight/MODEL_BODY_FRACTION) * (worldYScale/model.restRootYScale) / crowdBodyHeight;   // 전체 키 ÷ 관객 몸 높이
   check.values.push(ratio);
   if(check.values.length===SIZE_CHECK_FRAMES) check.done(check.values);
 }
@@ -821,12 +840,12 @@ async function runSizeCheck(){
       const count=sizeSample.values.length;
       sizeSample=null;
       if(!values){ skipped++; report(`미검증: 전신 추적 프레임 부족 (${count}/${SIZE_CHECK_FRAMES})`); continue; }
-      const ok=values.every(v=>Number.isFinite(v) && Math.abs(v/RUNWAY_SIZE_RATIO-1)<=SIZE_CHECK_TOLERANCE);
+      const ok=values.every(v=>Number.isFinite(v) && Math.abs(v/RUNWAY_TOTAL_RATIO-1)<=SIZE_CHECK_TOLERANCE);
       const min=Math.min(...values), max=Math.max(...values);
       ok ? passed++ : failed++;
       report(`${ok?'통과':'실패'} · ${min.toFixed(3)}~${max.toFixed(3)}배`);
     }
-    status.textContent=`완료: 통과 ${passed} · 실패 ${failed} · 미검증 ${skipped} (목표 ${RUNWAY_SIZE_RATIO}배, 허용 오차 ±1%)`;
+    status.textContent=`완료: 통과 ${passed} · 실패 ${failed} · 미검증 ${skipped} (전체 키 목표 ${RUNWAY_TOTAL_RATIO.toFixed(2)}배, 허용 오차 ±1%)`;
   }finally{
     sizeSample=null; modelFit=originalFit;
     if(original){ const index=OUTFITS.indexOf(original); if(index>=0) setOutfit(index); }
@@ -914,6 +933,5 @@ function loop(){
 }
 loop();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
