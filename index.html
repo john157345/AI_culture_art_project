@@ -24,7 +24,14 @@
   #size-results{margin:6px 0 0;padding-left:22px;font-variant-numeric:tabular-nums}
   #size-check button:disabled,#outfits button:disabled{opacity:.6;cursor:default}
   #walk-run{margin-top:8px}
-  @media(max-width:760px){#size-check{top:100px;max-height:36vh}}
+  #npc{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 40px));box-sizing:border-box;padding:12px 20px 14px;text-align:center;background:rgba(18,19,22,.78);border:1px solid var(--bg1);border-radius:8px;backdrop-filter:blur(4px)}
+  #npc[hidden]{display:none}
+  #npc-title{font-size:18px;font-weight:700;letter-spacing:-.01em}
+  #npc-sub{font-size:13px;opacity:.8;line-height:1.5;margin-top:4px}
+  #npc-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+  #npc-actions button{background:#2b2d33;color:var(--ink);font-weight:500;padding:7px 14px;font-size:13px}
+  #npc-actions button[hidden]{display:none}
+  @media(max-width:760px){#size-check{top:100px;max-height:36vh}#npc{bottom:70px}}
 </style>
 <script type="importmap">
 {"imports":{
@@ -51,7 +58,15 @@
   <p id="walk-status" role="status">의상을 고른 뒤, 화면 가운데에서 시작하세요.</p>
   <p id="walk-progress" aria-live="off"></p>
 </section>
-<div id="hint">드래그 회전 · 스크롤 확대/축소 · 1 정면 · 2 런웨이 시점 · 3 측면 · R 정면 복귀 · ← → 의상 전환 · −/+ 모델 크기 · M 음악 켜기/끄기 · H 카메라 미리보기 · F 전체화면</div>
+<div id="npc" hidden role="status" aria-live="polite">
+  <div id="npc-title"></div>
+  <div id="npc-sub"></div>
+  <div id="npc-actions">
+    <button id="npc-skip" type="button">건너뛰고 직접 해보기 (S)</button>
+    <button id="npc-replay" type="button">시연 다시 보기 (P)</button>
+  </div>
+</div>
+<div id="hint">드래그 회전 · 스크롤 확대/축소 · 1 정면 · 2 런웨이 시점 · 3 측면 · R 정면 복귀 · ← → 의상 전환 · −/+ 모델 크기 · S 시연 건너뛰기 · P 시연 다시 보기 · M 음악 켜기/끄기 · H 카메라 미리보기 · F 전체화면</div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -153,6 +168,7 @@ const M = (c,o={}) => new THREE.MeshStandardMaterial({color:c,roughness:.5,metal
 const FY = -2.7;                                   // 바닥 높이
 const RUNWAY_ANCHOR_X = 0, RUNWAY_ANCHOR_Z = -1;     // 모델이 서는 런웨이 중앙 지점
 const RUNWAY_FOOT_Y = FY + .025;                    // 바닥 반사면과 겹치지 않을 정도의 간격
+const npcOffset = new THREE.Vector3();             // NPC 시연 중 모델이 런웨이 위에서 이동한 거리 (평소에는 0)
 scene.background = new THREE.Color(0x0b0c0f);
 scene.fog = new THREE.Fog(0x0b0c0f,16,90);
 const mirror = new Reflector(new THREE.PlaneGeometry(160,160),{clipBias:.003,textureWidth:512,textureHeight:512,color:0x9aa0a8});
@@ -200,8 +216,8 @@ const lightTarget = new THREE.Vector3(0,FY,-1);
 const LIGHT_SMOOTH = .08;      // 클수록 빨리 따라가고, 작을수록 천천히 부드럽게 따라갑니다
 function updateLights(){
   const on = avatar.visible || holder.visible;
-  const gx = on ? RUNWAY_ANCHOR_X : 0;
-  const gz = on ? RUNWAY_ANCHOR_Z : -1;
+  const gx = on ? RUNWAY_ANCHOR_X+npcOffset.x : 0;
+  const gz = on ? RUNWAY_ANCHOR_Z+npcOffset.z : -1;
   lightTarget.x += (gx-lightTarget.x)*LIGHT_SMOOTH;
   lightTarget.z += (gz-lightTarget.z)*LIGHT_SMOOTH;
   spots.forEach(({sp,beam,d0})=>{
@@ -322,7 +338,7 @@ const AV_TOTAL_HEIGHT = runwayBodyHeight/MODEL_BODY_FRACTION;   // 의상 모델
 
 function updateCrowd(t){
   const on = avatar.visible || holder.visible;
-  const tx = on ? RUNWAY_ANCHOR_X : 0, tz = on ? RUNWAY_ANCHOR_Z : 0;
+  const tx = on ? RUNWAY_ANCHOR_X+npcOffset.x : 0, tz = on ? RUNWAY_ANCHOR_Z+npcOffset.z : 0;   // 관객은 시연 중인 모델을 따라 봅니다
   people.forEach((p,i)=>{
     const toModel = Math.atan2(tx-p.x,tz-p.z);
     const twist = clamp(wrap(toModel-p.face)*.2,-.3,.3);                   // 상체를 모델 쪽으로 조금 틀기
@@ -585,7 +601,7 @@ function applyModelPose(o){
 
   const holderQ = holder.quaternion;
   const hipsOffset = o.hipsLocal.clone().multiplyScalar(scale).applyQuaternion(holderQ);
-  holder.position.set(RUNWAY_ANCHOR_X,RUNWAY_FOOT_Y,RUNWAY_ANCHOR_Z).sub(hipsOffset);
+  holder.position.set(RUNWAY_ANCHOR_X+npcOffset.x,RUNWAY_FOOT_Y,RUNWAY_ANCHOR_Z+npcOffset.z).sub(hipsOffset);
   holder.updateMatrixWorld(true);
 
   const invHolderQ = holderQ.clone().invert();
@@ -638,7 +654,7 @@ function setOutfit(i){
 }
 function addButton(i){
   const b = document.createElement('button');
-  b.textContent = OUTFITS[i].name; b.addEventListener('click',()=>{ setOutfit(i); b.blur(); });
+  b.textContent = OUTFITS[i].name; b.addEventListener('click',()=>{ if(DEMO.active) endDemo(); setOutfit(i); b.blur(); });
   $('outfits').appendChild(b);
 }
 function addModel(name,url,select=true){
@@ -729,10 +745,140 @@ function update(lm){
     return activeModel;
   }else{
     holder.visible = false;
-    avatar.position.set(RUNWAY_ANCHOR_X,0,RUNWAY_ANCHOR_Z);   // 골반 중심을 런웨이 중앙에 두고 발을 바닥에 붙임
+    avatar.position.set(RUNWAY_ANCHOR_X+npcOffset.x,0,RUNWAY_ANCHOR_Z+npcOffset.z);   // 골반 중심을 런웨이 중앙에 두고 발을 바닥에 붙임
     plantOnRunway(avatar,avatar,false);
   }
 }
+
+/* ---------- NPC 시연 런웨이 ----------
+   처음 온 사람이 어색하지 않도록, AI 모델(NPC)이 8벌의 의상으로 런웨이를 먼저 걷는 모습을 보여 줍니다.
+   웹캠 대신 '가상 사람의 관절 좌표'를 만들어 기존 추적 코드(update)에 그대로 넣기 때문에,
+   모델이 사람과 똑같은 방식으로 움직이고, 시연이 끝나면 곧바로 사용자의 움직임으로 넘어갑니다. */
+const NPC_T = 4.2;                                   // 가상 인물의 키 (추적 좌표 단위)
+const NPC_FAR_Z = -18;                               // 런웨이 먼 쪽 시작점
+const DEMO_APPROACH = 4.0, DEMO_POSE = 1.2, DEMO_TURN = 1.0, DEMO_RETURN = 3.6, DEMO_HOLD_LAST = .9;
+const NPC_STRIDE = 5.5;                              // 두 걸음(한 주기)에 나아가는 거리
+const DEMO = {active:false, started:false, list:[], k:0, t:0, wait:true, token:0, ph:0, amp:0, z:NPC_FAR_Z, hide:0, preloaded:false};
+let lastFrameT = performance.now();
+
+// 가상 인물의 관절 좌표(0~1로 정규화된 웹캠 좌표). ph: 걸음 위상, amp: 걸음 크기, pose: 허리에 손 포즈, yaw: 몸 방향(0=카메라 쪽)
+function npcLandmarks(ph, amp, pose, yaw){
+  const T = NPC_T, kk = T*.23;
+  const va = video.videoWidth/video.videoHeight || 16/9;
+  const pts = Array.from({length:33},()=>new THREE.Vector3());
+  const dir = (lat,ang)=>new THREE.Vector3(lat,-Math.cos(ang),Math.sin(ang)).normalize();   // ang: 앞(+Z)으로 든 각도
+  const tw = .10*amp*Math.sin(ph);                                         // 어깨가 골반 반대로 살짝 비틀림
+  const shC = new THREE.Vector3(0,T*.30,0);
+  for(const o of [{s:-1,sh:11,el:13,wr:15,hp:23,kn:25,an:27},{s:1,sh:12,el:14,wr:16,hp:24,kn:26,an:28}]){
+    const phi = ph + (o.s<0 ? 0 : Math.PI);
+    const ta = amp*.42*Math.sin(phi) + pose*(o.s>0 ? .16 : -.06);          // 허벅지 각도
+    const flex = amp*(.1+.8*Math.pow(Math.max(0,Math.cos(phi)),1.5)) + pose*.05;   // 무릎 굽힘 (다리를 내미는 구간에 크게)
+    const hip = new THREE.Vector3(o.s*kk*.35,0,0);
+    const knee = hip.clone().addScaledVector(dir(-o.s*.10*amp,ta),T*.245);   // 발을 중앙선 쪽으로 모으는 런웨이 걸음
+    const ankle = knee.clone().addScaledVector(dir(-o.s*.14*amp,ta-flex),T*.245);
+    const sh = new THREE.Vector3(o.s*kk/2*Math.cos(tw),0,-o.s*kk/2*Math.sin(tw)).add(shC);
+    const aa = -amp*.40*Math.sin(phi);                                       // 팔은 같은 쪽 다리와 반대로 흔듦
+    const ud = dir(o.s*.10,aa), fd = dir(o.s*.04,aa+.35+amp*.2);
+    if(o.s>0 && pose>0){                                                     // 오른손을 허리에
+      ud.lerp(new THREE.Vector3(.55,-.8,-.1).normalize(),pose).normalize();
+      fd.lerp(new THREE.Vector3(-.85,-.45,.25).normalize(),pose).normalize();
+    }
+    const el = sh.clone().addScaledVector(ud,T*.17), wr = el.clone().addScaledVector(fd,T*.15);
+    pts[o.sh]=sh; pts[o.el]=el; pts[o.wr]=wr; pts[o.hp]=hip; pts[o.kn]=knee; pts[o.an]=ankle;
+  }
+  const head = shC.clone().add(new THREE.Vector3(0,T*.11,0));
+  pts[0]=head.clone().add(new THREE.Vector3(0,0,T*.05));
+  pts[7]=head.clone().add(new THREE.Vector3(-T*.05,0,0)); pts[8]=head.clone().add(new THREE.Vector3(T*.05,0,0));
+  [1,2,3,4,5,6,9,10].forEach(i=>pts[i]=pts[0].clone());
+  [17,19,21].forEach(i=>pts[i]=pts[15].clone()); [18,20,22].forEach(i=>pts[i]=pts[16].clone());
+  [29,31].forEach(i=>pts[i]=pts[27].clone());    [30,32].forEach(i=>pts[i]=pts[28].clone());
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return pts.map(p=>{
+    const X = p.x*c + p.z*s, Z = -p.x*s + p.z*c;                             // 세로축(Y) 기준 회전
+    return {x:.5-X/(H*va), y:.5-p.y/H, z:-Z/(H*va*.5), visibility:1};        // update()의 좌표 변환을 거꾸로 적용
+  });
+}
+
+const demoEase = u => u*u*(3-2*u);
+const demoRun = u => { const v0 = 1/.9; return u<.8 ? v0*u : v0*(u-(u-.8)*(u-.8)/.4); };   // 일정한 속도로 걷다가 끝에서 감속 (0→1)
+function showBanner(title, sub, {skip=false, replay=false, hideAfter=0}={}){
+  clearTimeout(DEMO.hide);
+  $('npc-title').textContent = title; $('npc-sub').textContent = sub;
+  $('npc-skip').hidden = !skip; $('npc-replay').hidden = !replay;
+  $('npc').hidden = false;
+  if(hideAfter) DEMO.hide = setTimeout(()=>{ $('npc').hidden = true; },hideAfter);
+}
+const cameraOn = () => !!(landmarker && video.srcObject);
+
+function beginOutfit(){
+  const idx = DEMO.list[DEMO.k], token = ++DEMO.token;
+  DEMO.wait = true; DEMO.t = 0; DEMO.preloaded = false; DEMO.z = NPC_FAR_Z;
+  npcOffset.set(0,0,NPC_FAR_Z-RUNWAY_ANCHOR_Z);
+  first = true;                                      // 이전 자세에서 이어지지 않고 바로 시작 자세로
+  showBanner(`NPC 시연 ${DEMO.k+1}/${DEMO.list.length} · ${OUTFITS[idx].name}`,
+    'AI 모델이 런웨이를 걷습니다. 잘 보고, 이따가 똑같이 따라 해 보세요!'+(bgmStarted?'':' (소리를 들으려면 화면을 한 번 클릭하세요)'),{skip:true});
+  Promise.resolve(setOutfit(idx)).then(()=>{
+    if(!DEMO.active || token!==DEMO.token) return;
+    if(activeModel!==OUTFITS[idx]){                  // 불러오지 못한 의상은 건너뜀
+      if(DEMO.k<DEMO.list.length-1){ DEMO.k++; beginOutfit(); } else endDemo();
+      return;
+    }
+    DEMO.wait = false;
+  });
+  avatar.visible = false;                            // 로딩 중에 기본 아바타가 비치지 않게
+}
+function startDemo(){
+  const list = OUTFITS.map((o,i)=>i).filter(i=>OUTFITS[i].model);
+  if(!list.length) return;
+  DEMO.started = true; DEMO.active = true; DEMO.list = list; DEMO.k = 0; DEMO.ph = 0; DEMO.amp = 0;
+  goTo(VIEWS['2']);                                  // 런웨이 시점
+  beginOutfit();
+}
+function endDemo(){
+  DEMO.active = false; DEMO.token++;
+  npcOffset.set(0,0,0);
+  OUTFITS.forEach(o=>{ if(o.obj && o!==activeModel && !recentModels.includes(o)) unloadModel(o); });   // 미리 불러온 모델 정리
+  first = true;
+  update(npcLandmarks(0,0,0,0));                     // 런웨이 중앙에 정면으로 서 있게 함 (웹캠이 잡히면 곧바로 사용자 움직임으로 교체)
+  goTo(VIEWS['1']);
+  showBanner('이제 여러분 차례예요!',
+    cameraOn() ? '방금 모델처럼 걸어 보세요. 전신이 보이게 서서 팔과 다리를 크게 움직이면 더 잘 따라와요.'
+               : "왼쪽 위 '카메라 시작'을 누르고, 전신이 보이게 서서 모델처럼 걸어 보세요.",
+    {replay:true, hideAfter:15000});
+}
+function demoFrame(dt){
+  if(DEMO.wait || !activeModel) return;
+  const last = DEMO.k===DEMO.list.length-1;
+  const A = DEMO_APPROACH, Pz = DEMO_POSE, Tn = DEMO_TURN, R = DEMO_RETURN;
+  const total = last ? A+Pz+DEMO_HOLD_LAST : A+Pz+Tn+R;
+  DEMO.t += dt;
+  const t = DEMO.t, D = NPC_FAR_Z-RUNWAY_ANCHOR_Z;
+  let z = RUNWAY_ANCHOR_Z, yaw = 0, pose = 0, stepSpeed = null;
+  if(t<A){ z = RUNWAY_ANCHOR_Z + D*(1-demoRun(t/A)); }                                  // 카메라 쪽으로 걸어옴
+  else if(t<A+Pz){ pose = demoEase(Math.min(1,(t-A)/.5)); }                             // 멈춰서 포즈
+  else if(last){ pose = 1; }
+  else if(t<A+Pz+Tn){ const u = (t-A-Pz)/Tn; yaw = Math.PI*demoEase(u); pose = 1-demoEase(Math.min(1,u*2)); stepSpeed = 2.2; }   // 제자리에서 돎
+  else{ const u = Math.min(1,(t-A-Pz-Tn)/R); z = RUNWAY_ANCHOR_Z + D*(1-demoRun(1-u)); yaw = Math.PI; }   // 뒤돌아 걸어감 (처음엔 느리게)
+  const speed = stepSpeed ?? (dt>0 ? Math.abs(z-DEMO.z)/dt : 0);
+  DEMO.z = z;
+  DEMO.amp += (Math.min(1,speed/4.5)-DEMO.amp)*Math.min(1,dt*8);
+  DEMO.ph += speed/NPC_STRIDE*Math.PI*2*dt;
+  npcOffset.set(0,0,z-RUNWAY_ANCHOR_Z);
+  if(!DEMO.preloaded && t>A+Pz && DEMO.k<DEMO.list.length-1){                           // 다음 의상을 미리 불러와 기다림을 없앰
+    DEMO.preloaded = true; loadModel(OUTFITS[DEMO.list[DEMO.k+1]]).catch(()=>{});
+  }
+  const model = update(npcLandmarks(DEMO.ph,DEMO.amp,pose,yaw));
+  if(t>=total){ if(last) endDemo(); else{ DEMO.k++; beginOutfit(); } }
+  return model;
+}
+$('npc-skip').addEventListener('click',()=>{ if(DEMO.active) endDemo(); });
+$('npc-replay').addEventListener('click',startDemo);
+addEventListener('keydown',e=>{
+  if((e.key==='s'||e.key==='S') && DEMO.active) endDemo();
+  if((e.key==='p'||e.key==='P') && !sizeCheckRunning && !walkCheck) startDemo();
+});
+// 의상 목록이 준비되면 자동으로 시연을 시작합니다.
+modelListReady.then(()=>setTimeout(()=>{ if(!DEMO.started && !DEMO.active) startDemo(); },300));
 
 /* ---------- 카메라 + MediaPipe ---------- */
 let landmarker = null, lastT = -1;
@@ -786,6 +932,7 @@ function sampleWalkAfterRender(model, landmarks){
 }
 
 $('walk-run').addEventListener('click',()=>{
+  if(DEMO.active) endDemo();
   if(walkCheck || sizeCheckRunning || !landmarker || !liveCamera()) return;
   if(!activeModel?.hipsBone){ $('walk-status').textContent='GLB 의상을 고르고 로딩이 끝난 뒤 다시 눌러 주세요.'; return; }
   const now=performance.now();
@@ -853,6 +1000,7 @@ async function runSizeCheck(){
   }
 }
 $('size-run').addEventListener('click',()=>{
+  if(DEMO.active) endDemo();
   runSizeCheck().catch(err=>{ console.error(err); $('size-status').textContent='테스트가 중단됐습니다. 다시 시작해 주세요.'; });
 });
 async function start(){
@@ -898,7 +1046,7 @@ addEventListener('keydown',e=>{
   if(e.key==='h'||e.key==='H') video.style.display = video.style.display==='none' ? '' : 'none';
   if(e.key==='f'||e.key==='F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   if(VIEWS[e.key]) goTo(VIEWS[e.key]);
-  if(!sizeCheckRunning && !walkCheck){
+  if(!sizeCheckRunning && !walkCheck && !DEMO.active){
     if(e.key==='=' || e.key==='+') modelFit *= 1.05;
     if(e.key==='-') modelFit /= 1.05;
     if(e.key==='ArrowRight') setOutfit(outfitIdx+1);
@@ -910,7 +1058,9 @@ addEventListener('keydown',e=>{
 function loop(){
   requestAnimationFrame(loop);
   let renderedModel, freshLandmarks;
-  if(landmarker && video.readyState>=2 && video.currentTime!==lastT){
+  const nowT = performance.now(), dt = Math.min(.1,(nowT-lastFrameT)/1000); lastFrameT = nowT;
+  if(DEMO.active){ renderedModel = demoFrame(dt); }                 // NPC 시연 중에는 웹캠 대신 가상 걸음을 사용
+  else if(landmarker && video.readyState>=2 && video.currentTime!==lastT){
     lastT = video.currentTime;
     const res = landmarker.detectForVideo(video,performance.now());
     if(res.landmarks.length){ freshLandmarks=res.landmarks[0]; renderedModel=update(freshLandmarks); statusEl.textContent=''; }
