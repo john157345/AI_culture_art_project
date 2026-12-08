@@ -66,7 +66,7 @@
     <button id="npc-replay" type="button">시연 다시 보기 (P)</button>
   </div>
 </div>
-<div id="hint">드래그 회전 · 스크롤 확대/축소 · 1 정면 · 2 런웨이 시점 · 3 측면 · R 정면 복귀 · ← → 의상 전환 · −/+ 모델 크기 · S 시연 건너뛰기 · P 시연 다시 보기 · M 음악 켜기/끄기 · H 카메라 미리보기 · F 전체화면</div>
+<div id="hint">드래그 회전 · 스크롤 확대/축소 · 1 정면 · 2 런웨이 시점 · 3 측면 · R 정면 복귀 · ← → 의상 전환 · −/+ 모델 크기 · S 시연 건너뛰기 · P 시연 다시 보기 · M 음악 켜기/끄기 · B 팔다리 추적 끄기(진단) · H 카메라 미리보기 · F 전체화면</div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -442,6 +442,11 @@ const BONE_MAP = [
   {name:'rightleg',     child:'rightfoot',    from:25, to:27}
 ];
 
+// 어깨·골반 관절이 원래 자세에서 너무 많이 돌아가면 몸통 메쉬가 찢어져 보입니다(뼈에 붙은 정점 가중치 한계).
+// 아래 각도(°)까지만 돌리고 그 이상은 막습니다. 값을 크게(예: 180) 하면 제한이 없어집니다. 팔꿈치·무릎은 제한하지 않습니다.
+const LIMB_LIMIT_DEG = {leftarm:40, rightarm:40, leftupleg:35, rightupleg:35};
+let limbsOn = true;   // B 키: 팔다리 추적을 끄고 모델을 원래 자세로 두어, 모델 자체가 깨졌는지 확인하는 진단용
+
 // GLTFLoader는 이름의 ':' 등을 지워서 'mixamorig:Hips'를 'mixamorigHips'로 바꿉니다.
 // 'mixamorig:'·'mixamorig1'·'mixamorig_' 등 어떤 형식이어도 찾도록 이름을 정규화합니다.
 const normBone = n => String(n).toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^mixamorig\d*/,'');
@@ -608,10 +613,15 @@ function applyModelPose(o){
   for(const item of o.bones){
     const unseen = VIS[item.from]<.4 || VIS[item.to]<.4;          // 화면 밖·가려진 관절
     let targetDir = P[item.to].clone().sub(P[item.from]);
-    if(unseen || targetDir.lengthSq()<1e-8) targetDir = item.restDir.clone().applyQuaternion(holderQ);   // 기본 자세 유지
+    if(unseen || !limbsOn || targetDir.lengthSq()<1e-8) targetDir = item.restDir.clone().applyQuaternion(holderQ);   // 기본 자세 유지
     targetDir.normalize().applyQuaternion(invHolderQ).normalize();
 
     const delta = new THREE.Quaternion().setFromUnitVectors(item.restDir,targetDir);
+    const lim = LIMB_LIMIT_DEG[item.name];
+    if(lim!==undefined){                                             // 어깨·골반이 원래 자세에서 lim도 넘게 돌지 않게 제한
+      const ang = 2*Math.acos(clamp(delta.w,-1,1)), maxA = lim*Math.PI/180;
+      if(ang>maxA) delta.copy(new THREE.Quaternion().slerp(delta,maxA/ang));
+    }
     const desiredWorldQ = holderQ.clone().multiply(delta).multiply(item.restLocalQ).normalize();
 
     item.bone.parent.updateWorldMatrix(true,false);
@@ -772,10 +782,10 @@ function npcLandmarks(ph, amp, pose, yaw){
   for(const o of [{s:-1,sh:11,el:13,wr:15,hp:23,kn:25,an:27},{s:1,sh:12,el:14,wr:16,hp:24,kn:26,an:28}]){
     const phi = ph + (o.s<0 ? 0 : Math.PI);
     const ta = amp*.42*Math.sin(phi) + pose*(o.s>0 ? .16 : -.06);          // 허벅지 각도
-    const flex = amp*(.1+.8*Math.pow(Math.max(0,Math.cos(phi)),1.5)) + pose*.05;   // 무릎 굽힘 (다리를 내미는 구간에 크게)
+    const flex = amp*(.1+.55*Math.pow(Math.max(0,Math.cos(phi)),1.5)) + pose*.05;   // 무릎 굽힘 (다리를 내미는 구간에 약간)
     const hip = new THREE.Vector3(o.s*kk*.35,0,0);
-    const knee = hip.clone().addScaledVector(dir(-o.s*.10*amp,ta),T*.245);   // 발을 중앙선 쪽으로 모으는 런웨이 걸음
-    const ankle = knee.clone().addScaledVector(dir(-o.s*.14*amp,ta-flex),T*.245);
+    const knee = hip.clone().addScaledVector(dir(0,ta),T*.245);              // 평범한 걸음: 다리는 앞뒤로만 움직이고 좌우로 모으지 않음 (꼬임 방지)
+    const ankle = knee.clone().addScaledVector(dir(0,ta-flex),T*.245);
     const sh = new THREE.Vector3(o.s*kk/2*Math.cos(tw),0,-o.s*kk/2*Math.sin(tw)).add(shC);
     const aa = -amp*.40*Math.sin(phi);                                       // 팔은 같은 쪽 다리와 반대로 흔듦
     const ud = dir(o.s*.10,aa), fd = dir(o.s*.04,aa+.35+amp*.2);
@@ -1053,6 +1063,7 @@ addEventListener('keydown',e=>{
     if(e.key==='ArrowLeft') setOutfit(outfitIdx-1);
   }
   if(e.key==='r'||e.key==='R') goTo(VIEWS['1']);
+  if(e.key==='b'||e.key==='B'){ limbsOn = !limbsOn; statusEl.textContent = limbsOn ? '팔다리 추적 켜짐' : '팔다리 추적 꺼짐 (진단용 · B로 다시 켜기)'; }
 });
 
 function loop(){
