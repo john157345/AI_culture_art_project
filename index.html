@@ -87,14 +87,14 @@ const RUNWAY_TOTAL_RATIO = RUNWAY_SIZE_RATIO/MODEL_BODY_FRACTION;   // 의상 '�
 // 의상(GLB) 목록. 한 줄이 의상 하나이고, 줄 끝에 쉼표를 붙입니다.
 // 의상 버튼이 필요 없으면 아래 줄을 지우면 됩니다.
 const MODEL_FILES = [
-  {name:'Chromatic Chaos', url:'avant2.glb'},
-  {name:'Dark Fracture', url:'darksoul2.glb'},
-  {name:'Liquid Aurora', url:'bluedress2.glb'},
-  {name:'Neo Dynasty', url:'got2.glb'},
-  {name:'Shadow Protocol', url:'techware2.glb'},
-  {name:'Digital Mist', url:'blue2.glb'},
-  {name:'Silk Reverie', url:'korean2.glb'},
-  {name:'Violet Pulse', url:'purple2.glb'},
+  {name:'Chromatic Chaos', url:'avant.glb'},
+  {name:'Dark Fracture', url:'darksoul.glb'},
+  {name:'Liquid Aurora', url:'bluedress.glb'},
+  {name:'Neo Dynasty', url:'got.glb'},
+  {name:'Shadow Protocol', url:'techware.glb'},
+  {name:'Digital Mist', url:'blue.glb'},
+  {name:'Silk Reverie', url:'korean.glb'},
+  {name:'Violet Pulse', url:'purple.glb'},
 ];
 
 
@@ -444,7 +444,7 @@ const BONE_MAP = [
 
 // 어깨·골반 관절이 원래 자세에서 너무 많이 돌아가면 몸통 메쉬가 찢어져 보입니다(뼈에 붙은 정점 가중치 한계).
 // 아래 각도(°)까지만 돌리고 그 이상은 막습니다. 값을 크게(예: 180) 하면 제한이 없어집니다. 팔꿈치·무릎은 제한하지 않습니다.
-const LIMB_LIMIT_DEG = {leftarm:40, rightarm:40, leftupleg:35, rightupleg:35};
+const LIMB_LIMIT_DEG = {leftarm:55, rightarm:55, leftupleg:40, rightupleg:40};
 let limbsOn = true;   // B 키: 팔다리 추적을 끄고 모델을 원래 자세로 두어, 모델 자체가 깨졌는지 확인하는 진단용
 
 // GLTFLoader는 이름의 ':' 등을 지워서 'mixamorig:Hips'를 'mixamorigHips'로 바꿉니다.
@@ -552,13 +552,29 @@ function loadLocalGlb(url){
   });
 }
 
+// 모델마다 정면 방향이 다를 수 있어서(+X를 보는 파일, +Z를 보는 파일) 뼈대로 자동 판별합니다.
+// 캐릭터의 왼쪽 골반→오른쪽 골반 위치로 좌우 축을 구하고, 위쪽 축과의 외적으로 정면을 구합니다.
+function detectFacingYaw(model){
+  const L = findBone(model,'leftupleg'), R = findBone(model,'rightupleg');
+  if(!L || !R) return -Math.PI/2;                                   // 뼈를 못 찾으면 예전 기본값
+  const pl = L.getWorldPosition(new THREE.Vector3()), pr = R.getWorldPosition(new THREE.Vector3());
+  const left = pl.sub(pr); left.y = 0;
+  if(left.lengthSq() < 1e-10) return -Math.PI/2;
+  left.normalize();
+  const fwd = new THREE.Vector3().crossVectors(left, new THREE.Vector3(0,1,0));   // 왼쪽 × 위 = 정면
+  const yaw = -Math.atan2(fwd.x, fwd.z);                             // 정면이 +Z가 되도록 돌릴 각도
+  return Math.round(yaw/(Math.PI/2))*(Math.PI/2);                    // 골반이 살짝 비뚤어진 경우를 위해 90° 단위로 맞춤
+}
+
 function loadModel(o){
   if(o.promise) return o.promise;
   o.promise = new Promise((res,rej)=>{
     const fail = err=>{ o.promise = null; rej(err); };         // 실패하면 다시 눌러 재시도 가능
     const done = g=>{
       const m = g.scene;
-      m.rotation.y = -Math.PI/2; // 원본 모델의 정면 방향을 카메라 쪽으로 보정
+      m.rotation.y = 0;
+      m.updateMatrixWorld(true);
+      m.rotation.y = detectFacingYaw(m);   // 모델이 보는 방향을 뼈대(왼쪽·오른쪽 골반 위치)로 알아내 카메라 쪽(+Z)으로 돌림
       m.position.set(0,0,0);
       m.visible = false;
       try{
