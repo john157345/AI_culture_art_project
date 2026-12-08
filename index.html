@@ -231,12 +231,13 @@ function updateLights(){
 }
 
 /* ---------- 관객: 정렬된 의자에 앉아서 모델을 바라봄 ---------- */
+const CROWD_SCALE = 0.7; // 관객(사람+의자) 크기 배율. 1이면 예전 크기, 작을수록 작아집니다. 의상 모델의 크기는 바뀌지 않아요
 const START_X  = 8.0;    // 런웨이 중심에서 첫 줄 의자까지의 거리 (클수록 멀어집니다)
-const ROW_GAP  = 1.9;    // 줄 사이 간격
+const ROW_GAP  = 1.9*CROWD_SCALE;   // 줄 사이 간격 (관객이 작아지면 같이 좁아짐)
 const ROWS     = 3;      // 한쪽 줄 수
-const SEATS    = 10;     // 한 줄의 의자 수
-const SEAT_GAP = 2.4;    // 의자 사이 간격 (앞뒤 방향)
-const RISE     = .5;     // 뒷줄이 한 줄마다 높아지는 높이 (0이면 평평)
+const SEATS    = Math.round(10/CROWD_SCALE);   // 한 줄의 의자 수 (관객이 작아지면 늘어나서 같은 길이를 채움)
+const SEAT_GAP = 2.4*CROWD_SCALE;   // 의자 사이 간격 (앞뒤 방향)
+const RISE     = .5*CROWD_SCALE;    // 뒷줄이 한 줄마다 높아지는 높이 (0이면 평평)
 const Z0       = 0;      // 첫 의자의 앞뒤 위치
 const CHAIR_COLOR = 0xcfd2d8;
 
@@ -319,7 +320,7 @@ function put(mesh,i,parent,px,py,pz,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1){
 
 // 의자는 움직이지 않으므로 한 번만 배치합니다
 people.forEach((p,i)=>{
-  rootM.position.set(p.x,p.y,p.z); rootM.rotation.set(0,p.face,0); rootM.scale.set(1,1,1); rootM.updateMatrix();
+  rootM.position.set(p.x,p.y,p.z); rootM.rotation.set(0,p.face,0); rootM.scale.setScalar(CROWD_SCALE); rootM.updateMatrix();
   put(chSeat,i,rootM.matrix,0,.915,.2);
   put(chBack,i,rootM.matrix,0,1.5,-.45);
   put(chSideL,i,rootM.matrix,-.62,.46,.1);
@@ -347,7 +348,7 @@ function updateCrowd(t){
 
     rootM.position.set(p.x,p.y+bob,p.z);
     rootM.rotation.set(0,bodyYaw,Math.sin(t*.9*p.sp+p.ph)*.02);
-    rootM.scale.setScalar(p.h); rootM.updateMatrix();
+    rootM.scale.setScalar(p.h*CROWD_SCALE); rootM.updateMatrix();
     const R = rootM.matrix;
 
     // 머리: 모델 쪽으로 고개를 돌림
