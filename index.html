@@ -664,6 +664,7 @@ function setOutfit(i){
       if(OUTFITS[outfitIdx]!==o){ if(!recentModels.includes(o)) unloadModel(o); return; }
       touchModel(o);
       m.visible = true; activeModel = o; avatar.visible = false; statusEl.textContent = '';
+      refreshPose();   // 웹캠 프레임이 없어도(카메라 시작 전) 새 의상을 바로 런웨이에 세웁니다
       return m;
     }).catch(err=>{
       console.error('의상 모델 로딩 실패:',o.url,err);
@@ -708,11 +709,17 @@ if(IS_FILE){
 /* ---------- 포즈 → 3D 좌표 ---------- */
 const P = Array.from({length:33},()=>new THREE.Vector3());
 const VIS = new Array(33).fill(1);                  // 관절별 인식 신뢰도
-let first = true;
+let first = true, lastLm = null;
 const H = 6;
+// 마지막 자세(없으면 정면으로 선 자세)를 다시 적용합니다. 시연 중에는 demoFrame이 매 프레임 처리하므로 건너뜁니다.
+function refreshPose(){
+  if(DEMO.active) return;
+  update(lastLm || npcLandmarks(0,0,0,0));
+}
 const V = (a,b) => P[a].clone().add(P[b]).multiplyScalar(.5);
 
 function update(lm){
+  lastLm = lm;
   const va = video.videoWidth / video.videoHeight || 16/9;
   lm.forEach((l,i)=>{
     const t = new THREE.Vector3((.5-l.x)*H*va,(.5-l.y)*H,-l.z*H*va*.5);
@@ -1074,13 +1081,13 @@ addEventListener('keydown',e=>{
   if(e.key==='f'||e.key==='F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   if(VIEWS[e.key]) goTo(VIEWS[e.key]);
   if(!sizeCheckRunning && !walkCheck && !DEMO.active){
-    if(e.key==='=' || e.key==='+') modelFit *= 1.05;
-    if(e.key==='-') modelFit /= 1.05;
+    if(e.key==='=' || e.key==='+'){ modelFit *= 1.05; refreshPose(); }
+    if(e.key==='-'){ modelFit /= 1.05; refreshPose(); }
     if(e.key==='ArrowRight') setOutfit(outfitIdx+1);
     if(e.key==='ArrowLeft') setOutfit(outfitIdx-1);
   }
   if(e.key==='r'||e.key==='R') goTo(VIEWS['1']);
-  if(e.key==='b'||e.key==='B'){ limbsOn = !limbsOn; statusEl.textContent = limbsOn ? '팔다리 추적 켜짐' : '팔다리 추적 꺼짐 (진단용 · B로 다시 켜기)'; }
+  if(e.key==='b'||e.key==='B'){ limbsOn = !limbsOn; refreshPose();statusEl.textContent = limbsOn ? '팔다리 추적 켜짐' : '팔다리 추적 꺼짐 (진단용 · B로 다시 켜기)'; }
 });
 
 function loop(){
