@@ -1,13 +1,16 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" class="landing">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <title>실시간 모션 런웨이</title>
 <style>
   :root{--bg1:#4a4c50;--bg2:#121316;--ink:#f1efe9;--accent:#ff6a1a}
-  html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(ellipse at 50% 35%,var(--bg1),var(--bg2) 75%);color:var(--ink);font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+  html,body{margin:0;background:radial-gradient(ellipse at 50% 35%,var(--bg1),var(--bg2) 75%);color:var(--ink);font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
   #c{position:fixed;inset:0;width:100%;height:100%}
   #cam{position:fixed;right:16px;bottom:16px;width:240px;border-radius:8px;transform:scaleX(-1);opacity:.9;border:1px solid #6a6c70;background:#000}
   #panel{position:fixed;left:20px;top:20px;max-width:340px}
@@ -155,6 +158,37 @@ button:disabled{opacity:.42;cursor:not-allowed;transform:none}
   #hint{left:12px;bottom:calc(27vh + 12px);max-width:48vw;padding:7px 9px;font-size:9px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+/* ===== 첫 화면(랜딩): 아래로 내리면 블러 처리된 런웨이가 드러나며 음악과 시연이 시작됩니다 ===== */
+html.landing{overflow-y:scroll;scrollbar-width:none}
+html.landing::-webkit-scrollbar{display:none}
+html.live,html.live body{height:100%;overflow:hidden}
+html.live #veil,html.live #lp-bg,html.live #lp,html.live #lp-spacer{display:none}
+#lp-spacer{height:200vh;pointer-events:none}
+html.landing :is(#panel,#outfits,#size-check,#npc,#hint,#cam){
+  opacity:clamp(0,calc((var(--p,0) - .6) * 2.5),1) !important; pointer-events:none !important;
+}
+#veil{position:fixed;inset:0;z-index:50;pointer-events:none;
+  -webkit-backdrop-filter:blur(var(--blur,18px));backdrop-filter:blur(var(--blur,18px));
+  background:rgba(4,3,10,calc(.38 * (1 - var(--p,0))))}
+#lp-bg{position:fixed;inset:0;z-index:55;pointer-events:none;
+  opacity:clamp(0,calc(1 - var(--p,0) * 1.9),1);
+  background:
+    radial-gradient(52% 62% at 102% 64%,rgba(139,92,246,.60),rgba(139,92,246,0) 70%),
+    radial-gradient(48% 58% at -4% 72%,rgba(168,85,247,.46),rgba(168,85,247,0) 70%),
+    radial-gradient(46% 28% at 50% 112%,rgba(99,102,241,.30),rgba(99,102,241,0) 70%),#000}
+#lp-bg::before{content:"";position:absolute;top:18px;bottom:0;left:50%;width:min(1100px,100%);transform:translateX(-50%);
+  background:linear-gradient(#020106,#04030b);border:1px solid rgba(255,255,255,.07);border-bottom:0;border-radius:20px 20px 0 0}
+#lp{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;padding-top:18px;box-sizing:border-box;overflow:hidden;
+  color:#f4f2ff;font-family:"Inter","Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  opacity:clamp(0,calc(1 - var(--p,0) * 2.4),1);transform:translateY(calc(var(--p,0) * -70px))}
+#lp > *{width:min(1100px,100%);box-sizing:border-box}
+#lp button{all:unset;box-sizing:border-box;cursor:pointer;font-family:inherit}
+#lp button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.lp-hero{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 20px 6vh;position:relative}
+.lp-title{margin:0;font-size:clamp(34px,6vw,64px);font-weight:500;line-height:1.06;letter-spacing:-.035em}
+.lp-title em{font-family:"Instrument Serif","Cormorant Garamond",Georgia,serif;font-style:italic;font-weight:400;font-size:1.1em;letter-spacing:-.01em}
+@media(max-width:700px){#lp-bg::before{top:0;border-radius:0;border-left:0;border-right:0}#lp{padding-top:0}}
+
 
 </style>
 <script type="importmap">
@@ -190,7 +224,16 @@ button:disabled{opacity:.42;cursor:not-allowed;transform:none}
     <button id="npc-replay" type="button">시연 다시 보기 (P)</button>
   </div>
 </div>
-<div id="hint">드래그 회전 · 스크롤 확대/축소 · 1 정면 · 2 런웨이 시점 · 3 측면 · R 정면 복귀 · ← → 의상 전환 · −/+ 모델 크기 · S 시연 건너뛰기 · P 시연 다시 보기 · M 음악 켜기/끄기 · B 팔다리 추적 끄기(진단) · H 카메라 미리보기 · F 전체화면</div>
+<div id="hint">드래그 회전 · 스크롤 확대/축소 · 1 정면 · 2 런웨이 시점 · 3 측면 · R 정면 복귀 · ← → 의상 전환 · −/+ 모델 크기 · S 시연 건너뛰기 · P 시연 다시 보기 · M 음악 켜기/끄기 · B 팔다리 추적 끄기(진단) · H 카메라 미리보기 · F 전체화면 · Esc 첫 화면</div>
+
+<div id="veil" aria-hidden="true"></div>
+<div id="lp-bg" aria-hidden="true"></div>
+<main id="lp" aria-label="BEYOND FORM 시작 화면">
+  <section class="lp-hero">
+    <div class="lp-title" role="heading" aria-level="1">Turn your imagination<br>into <em>fashion</em></div>
+  </section>
+</main>
+<div id="lp-spacer" aria-hidden="true"></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -231,13 +274,21 @@ const bgm = new Audio(MUSIC_FILE);
 bgm.loop = true; bgm.volume = MUSIC_VOLUME; bgm.preload = 'auto';
 let bgmStarted = false, bgmFailed = false;
 bgm.addEventListener('error',()=>{ bgmFailed = true; console.warn('배경음악 파일을 불러오지 못했습니다:',MUSIC_FILE); });
+function fadeInBgm(){                              // 2.5초에 걸쳐 서서히 커짐
+  const t0 = performance.now();
+  const step = ()=>{ const u = Math.min(1,(performance.now()-t0)/2500); bgm.volume = MUSIC_VOLUME*u; if(u<1) requestAnimationFrame(step); };
+  step();
+}
 function playBgm(){
   if(bgmStarted || bgmFailed) return;
-  bgm.play().then(()=>{ bgmStarted = true; }).catch(()=>{});   // 브라우저가 막으면 조용히 넘어감
+  bgm.volume = 0;
+  bgm.play().then(()=>{ bgmStarted = true; fadeInBgm(); }).catch(()=>{});   // 브라우저가 막으면 조용히 넘어감
 }
 playBgm();                                         // 허용되면 열리자마자 재생
 addEventListener('pointerdown',playBgm);           // 화면 클릭
 addEventListener('keydown',playBgm);               // 아무 키
+addEventListener('click',playBgm);
+addEventListener('touchend',playBgm,{passive:true});   // 모바일 터치
 $('start').addEventListener('click',playBgm);      // 카메라 시작 버튼
 addEventListener('keydown',e=>{ if(e.key==='m'||e.key==='M') bgm.muted = !bgm.muted; });
 
@@ -1035,8 +1086,7 @@ addEventListener('keydown',e=>{
   if((e.key==='s'||e.key==='S') && DEMO.active) endDemo();
   if((e.key==='p'||e.key==='P') && !sizeCheckRunning && !walkCheck) startDemo();
 });
-// 의상 목록이 준비되면 자동으로 시연을 시작합니다.
-modelListReady.then(()=>setTimeout(()=>{ if(!DEMO.started && !DEMO.active) startDemo(); },300));
+// 시연은 첫 화면에서 아래로 내릴 때(또는 Enter 버튼을 누를 때) 시작합니다. (주소 끝에 #live를 붙이면 첫 화면 없이 바로 시작)
 
 /* ---------- 카메라 + MediaPipe ---------- */
 let landmarker = null, lastT = -1;
@@ -1214,6 +1264,72 @@ addEventListener('keydown',e=>{
   if(e.key==='b'||e.key==='B'){ limbsOn = !limbsOn; refreshPose();statusEl.textContent = limbsOn ? '팔다리 추적 켜짐' : '팔다리 추적 꺼짐 (진단용 · B로 다시 켜기)'; }
 });
 
+/* ---------- 첫 화면(랜딩) ----------
+   아래로 스크롤하면 검은 첫 화면이 걷히며 블러 처리된 런웨이가 드러나고, 음악과 NPC 시연이 시작됩니다.
+   스크롤이 끝까지 내려가면 블러가 완전히 풀리고 기존 화면(마우스로 시점 조작 등)이 활성화됩니다. */
+const docEl = document.documentElement;
+const LP = {p:0, started:false, live:false, frame:0};
+const lpTravel = () => Math.max(1,innerHeight*.9);
+controls.enabled = false;                            // 첫 화면에서는 시점 조작과 휠 확대를 막아 스크롤이 먼저 되게 함
+renderer.domElement.style.pointerEvents = 'none';
+
+function beginShow(){
+  if(LP.started) return; LP.started = true;
+  playBgm();                                         // 스크롤은 '클릭'으로 인정되지 않을 수 있어요. 막히면 다음 클릭/키 입력 때 시작됩니다.
+  modelListReady.then(()=>{ if(!DEMO.started && !DEMO.active) startDemo(); });
+}
+function enterLive(){
+  if(LP.live) return; LP.live = true; LP.p = 1;
+  docEl.classList.replace('landing','live');
+  docEl.style.setProperty('--p','1'); docEl.style.setProperty('--blur','0px');
+  controls.enabled = true; renderer.domElement.style.pointerEvents = 'auto';
+  window.scrollTo(0,0);
+}
+function exitLive(){                                 // Esc: 첫 화면으로 돌아가기
+  LP.live = false; LP.p = 1;
+  docEl.classList.replace('live','landing');
+  controls.enabled = false; renderer.domElement.style.pointerEvents = 'none'; $('lp').style.pointerEvents = 'none';
+  window.scrollTo(0,lpTravel());
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function updateLanding(){
+  if(LP.live) return;
+  const target = clamp(scrollY/lpTravel(),0,1);
+  LP.p += (target-LP.p)*.14; if(Math.abs(target-LP.p)<.001) LP.p = target;
+  const p = LP.p, e = p*p*(3-2*p);
+  docEl.style.setProperty('--p',p.toFixed(4));
+  docEl.style.setProperty('--blur',((1-e)*18).toFixed(2)+'px');
+  $('lp').style.pointerEvents = p>.5 ? 'none' : 'auto';
+  if(target>.04) beginShow();
+  if(p>=.995 && target>=.995) enterLive();
+}
+let scrollAnim = 0;
+function animateScroll(to,ms){
+  cancelAnimationFrame(scrollAnim);
+  const from = scrollY, t0 = performance.now();
+  const step = now=>{
+    const u = Math.min(1,(now-t0)/ms), e = u<.5 ? 2*u*u : 1-Math.pow(-2*u+2,2)/2;
+    window.scrollTo(0,from+(to-from)*e);
+    if(u<1) scrollAnim = requestAnimationFrame(step);
+  };
+  scrollAnim = requestAnimationFrame(step);
+}
+addEventListener('wheel',()=>cancelAnimationFrame(scrollAnim),{passive:true});
+addEventListener('touchstart',()=>cancelAnimationFrame(scrollAnim),{passive:true});
+function enterShow(){                                // 버튼: 음악을 켜고 천천히 아래로 내려가며 런웨이를 드러냄
+  playBgm(); beginShow();
+  const max = docEl.scrollHeight-innerHeight;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) window.scrollTo(0,max); else animateScroll(max,2400);
+}
+addEventListener('keydown',e=>{
+  if(e.key==='Escape' && LP.live) exitLive();
+  if(e.key==='Enter' && !LP.live && document.activeElement===document.body) enterShow();
+});
+if(location.hash==='#live'){                         // 첫 화면 건너뛰기: 주소 끝에 #live
+  enterLive(); LP.started = true;
+  modelListReady.then(()=>setTimeout(()=>{ if(!DEMO.started && !DEMO.active) startDemo(); },300));
+}
+
 function loop(){
   requestAnimationFrame(loop);
   let renderedModel, freshLandmarks;
@@ -1236,7 +1352,8 @@ function loop(){
   if(camera.position.y<FY+.5) camera.position.y = FY+.5;
   updateLights();
   updateCrowd(performance.now()/1000);
-  renderer.render(scene,camera);
+  updateLanding();
+  if(LP.live || LP.p>0 || (LP.frame++ % 8)===0) renderer.render(scene,camera);   // 첫 화면이 완전히 덮고 있을 때는 가끔만 그려 배터리 절약
   if(sizeSample && renderedModel) sampleSizeAfterRender(renderedModel,freshLandmarks);
   if(walkCheck && renderedModel) sampleWalkAfterRender(renderedModel,freshLandmarks);
 }
